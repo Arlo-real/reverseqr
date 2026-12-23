@@ -1,6 +1,6 @@
 # Docker Compose for ReverseQR
 # Usage:
-#   Localhost only:     docker compose up reverseqr
+#   Localhost only:     docker compose -f docker-compose.yml -f docker-compose.local.yml up reverseqr
 #   With nginx:         docker compose --profile nginx up
 
 services:
@@ -15,12 +15,11 @@ services:
     
     env_file:
       - .env
+    environment:
+      TRUSTED_PROXY_IP: "${REVERSEQR_NETWORK_PREFIX:-172.30.240}.2"
     volumes:
       # Persist uploads between restarts (outside public/ so files are not served statically)
       - uploads_data:/app/uploads:rw
-    ports:
-      # Expose directly when not using nginx
-      - "${PORT:-3000}:${PORT:-3000}"
     
     # Security hardening
     security_opt:
@@ -35,7 +34,7 @@ services:
       - /tmp:noexec,nodev,nosuid
     
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:${PORT:-3000}/"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:${PORT:-3000}/"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -48,6 +47,9 @@ services:
     profiles:
       - nginx
     restart: unless-stopped
+    networks:
+      default:
+        ipv4_address: "${REVERSEQR_NETWORK_PREFIX:-172.30.240}.2"
     ports:
       - "80:80"
       - "443:443"
@@ -79,6 +81,14 @@ services:
       - certbot_certs:/etc/letsencrypt
     # Renew certificates
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: "${REVERSEQR_NETWORK_PREFIX:-172.30.240}.0/24"
+          # Keep nginx's static address outside the dynamic allocation range.
+          ip_range: "${REVERSEQR_NETWORK_PREFIX:-172.30.240}.128/25"
 
 volumes:
   uploads_data:

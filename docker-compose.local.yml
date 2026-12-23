@@ -1,0 +1,7 @@
+# Opt in to local access without the bundled nginx proxy.
+services:
+  reverseqr:
+    environment:
+      TRUSTED_PROXY_IP: "${TRUSTED_PROXY_IP:-}"
+    ports:
+      - "127.0.0.1:${HOST_PORT:-${PORT:-3000}}:${PORT:-3000}"

@@ -314,7 +314,7 @@ server {
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_cache_bypass \$http_upgrade;
         proxy_buffering off;
@@ -522,7 +522,7 @@ server {
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_cache_bypass \$http_upgrade;
         proxy_buffering off;
@@ -539,7 +539,7 @@ CONF_EOF
       echo "[*] Building and starting ReverseQR..."
       local APP_PORT=$(get_port)
       docker compose down 2>/dev/null || true
-      docker compose up -d --build
+      docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
       echo ""
       echo -e "${GREEN}=== Docker Setup Complete ===${NC}"
       echo ""
@@ -552,7 +552,7 @@ CONF_EOF
       echo "Invalid choice, defaulting to localhost mode..."
       local APP_PORT=$(get_port)
       docker compose down 2>/dev/null || true
-      docker compose up -d --build
+      docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
       echo ""
       echo "ReverseQR is now running at: http://localhost:${APP_PORT}"
       ;;
@@ -562,7 +562,7 @@ CONF_EOF
   echo "Useful commands:"
   echo "  docker compose logs -f          # View logs"
   echo "  docker compose down              # Stop"
-  echo "  docker compose up -d             # Start"
+  echo "  docker compose -f docker-compose.yml -f docker-compose.local.yml up -d  # Start locally"
   echo "  docker compose down -v           # Stop and remove data"
   echo ""
   exit 0
@@ -1004,7 +1004,7 @@ server {
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For \$remote_addr;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_cache_bypass \$http_upgrade;
         proxy_buffering off;
@@ -1067,7 +1067,12 @@ EOF
     echo "[*] Updated BASE_URL in .env"
   fi
   
-  # Restart the Node.js service to pick up new BASE_URL
+  # This installer configures system nginx to connect over IPv4 loopback.
+  if ! grep -qE '^[[:space:]]*TRUSTED_PROXY_IP[[:space:]]*=' "$SCRIPT_DIR/.env"; then
+    echo "TRUSTED_PROXY_IP=127.0.0.1" >> "$SCRIPT_DIR/.env"
+  fi
+
+  # Restart the Node.js service to pick up its updated configuration
   systemctl restart reverseqr
   
   echo ""

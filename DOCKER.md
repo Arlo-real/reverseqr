@@ -30,7 +30,7 @@ The simplest way to run ReverseQR:
 
 ```bash
 # Build and run
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
 
 # View logs
 docker compose logs -f
@@ -39,7 +39,10 @@ docker compose logs -f
 docker compose down
 ```
 
-The application will be available at `http://localhost:3000`.
+The application will be available at `http://localhost:3000`. The local override
+publishes the backend on IPv4 loopback and leaves proxy trust disabled unless
+you set `TRUSTED_PROXY_IP`. Use Docker Engine 28 or newer for localhost
+publication; older releases can expose localhost ports to hosts on the same local network.
 
 
 ## Running with Nginx
@@ -54,7 +57,16 @@ docker compose --profile nginx up -d
 This will:
 - Run the Node.js application on internal port 3000
 - Run Nginx on ports 80 and 443
-- Proxy requests from Nginx to the application
+- Proxy requests from Nginx to the application without publishing the backend port on the host
+- Trust forwarding headers only from the Nginx container's reserved IP address
+
+Use these commands without the local override. The default Compose network uses
+`172.30.240.0/24`; if it overlaps an existing network, set
+`REVERSEQR_NETWORK_PREFIX` in `.env` to the first three octets of an unused
+private /24. When upgrading, run `docker compose --profile nginx --profile ssl down`
+without `-v` before restarting so Compose can recreate the network and keep the
+uploads volume. After rebuilding, confirm the backend has no published port
+and the site is reachable through Nginx.
 
 ### SSL/HTTPS Setup
 
@@ -111,7 +123,7 @@ services:
     command: npm run dev
 EOF
 
-docker compose up
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.override.yml up
 ```
 
 ## Useful Commands
@@ -134,7 +146,7 @@ docker compose down -v
 
 # Update to latest base images
 docker compose pull
-docker compose up -d --build
+docker compose --profile nginx up -d --build  # For a local install, use the local override above
 ```
 
 ## Data Persistence
@@ -146,7 +158,7 @@ Uploaded files are temporarily stored in a Docker volume called `uploads_data` a
 ### Port already in use
 ```bash
 # Change the host port
-HOST_PORT=8080 docker compose up -d
+HOST_PORT=8080 docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
 ```
 
 ### Permission issues with uploads
