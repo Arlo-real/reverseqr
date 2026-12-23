@@ -156,10 +156,8 @@ const generalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: (req) => {
-    // Skip rate limiting for static files and error image endpoints
-    if (!req.path.startsWith('/api/')) return true;
-    if (req.path === '/api/429-images' || req.path === '/api/404-images') return true;
-    return false;
+    // Express removes the /api mount prefix from req.path here.
+    return req.path === '/429-images' || req.path === '/404-images';
   },
   handler: (req, res, next, options) => {
     console.log(`[RATE_LIMIT] General API limit exceeded - Path: ${req.path}, IP: ${req.ip}`);
