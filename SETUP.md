@@ -24,6 +24,7 @@ cp .env.example .env
 Edit `.env` and set:
 - `BASE_URL=https://yourdomain.com` (important for generated links)
 - `PORT=3000` (internal port, Nginx will proxy to this)
+- `TRUSTED_PROXY_IP=127.0.0.1` (for the local Nginx configuration below; leave unset for direct access)
 - Adjust `MAX_FILE_SIZE_BYTES`, `SESSION_TIMEOUT_MS`, etc. as needed
 
 ## 2. Install Dependencies
@@ -56,7 +57,7 @@ server {
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_cache_bypass $http_upgrade;
     }

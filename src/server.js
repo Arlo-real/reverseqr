@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+const { isIP } = require('net');
 const crypto = require('crypto');
 const QRCode = require('qrcode');
 const multer = require('multer');
@@ -15,12 +16,16 @@ const { encodeToPgp, decodeFromPgp } = require('./pgpWordlist');
 
 const app = express();
 
-// Trust exactly one proxy hop (nginx / cloudflared) so req.ip reflects the real
-// client IP from X-Forwarded-For for accurate rate limiting.
-// IMPORTANT: this is only safe because the app binds to a loopback/internal
-// interface (see HOST below) so the single trusted hop is the reverse proxy or
-// Cloudflare Tunnel — not a directly-reachable client that could spoof the header.
-app.set('trust proxy', 1);
+// Forwarded headers are accepted only from the configured immediate proxy.
+const trustedProxyIp = process.env.TRUSTED_PROXY_IP?.trim();
+if (trustedProxyIp) {
+  if (!isIP(trustedProxyIp)) {
+    throw new Error('TRUSTED_PROXY_IP must be a single IP address');
+  }
+  app.set('trust proxy', trustedProxyIp);
+  const isTrustedPeer = app.get('trust proxy fn');
+  app.set('trust proxy', (ip, hop) => hop === 0 && isTrustedPeer(ip));
+}
 
 // Parse size strings like "100mb", "1gb", etc. into bytes
 function parseSize(sizeStr) {
@@ -51,10 +56,7 @@ function parseSize(sizeStr) {
 // Configuration
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 const PORT = process.env.PORT || 3000;
-// Interface to bind to. Defaults to loopback so the app is only reachable through
-// a local reverse proxy or Cloudflare Tunnel (never directly from the network,
-// which would let clients spoof X-Forwarded-For and bypass per-IP rate limits).
-// Docker sets HOST=0.0.0.0 because the container network namespace isolates it.
+// Use loopback for native installs; Docker binds inside its network namespace.
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_FILE_SIZE_BYTES = parseSize(process.env.MAX_FILE_SIZE_BYTES) || 104857600; // 100MB default
 const BODY_SIZE_LIMIT = process.env.BODY_SIZE_LIMIT || '50mb';
@@ -112,7 +114,7 @@ app.use((req, res, next) => {
   res.setHeader('Permissions-Policy',
     'accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()');
   // Only advertise HSTS over HTTPS (the client-visible scheme after the proxy/tunnel).
-  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+  if (req.secure) {
     res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
   }
   // No inline scripts anywhere in the app, so script-src can stay strict.
@@ -155,12 +157,8 @@ const generalLimiter = rateLimit({
   message: { error: 'Too many requests, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => {
-    // Skip rate limiting for static files and error image endpoints
-    if (!req.path.startsWith('/api/')) return true;
-    if (req.path === '/api/429-images' || req.path === '/api/404-images') return true;
-    return false;
-  },
+  // Express removes the /api mount path before calling this middleware.
+  skip: (req) => req.path === '/429-images' || req.path === '/404-images',
   handler: (req, res, next, options) => {
     console.log(`[RATE_LIMIT] General API limit exceeded - Path: ${req.path}, IP: ${req.ip}`);
     res.status(429).json(options.message);
