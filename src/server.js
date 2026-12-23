@@ -119,7 +119,7 @@ app.use((req, res, next) => {
   res.setHeader('Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
     "img-src 'self' data:; font-src 'self' data:; connect-src 'self' wss: ws:; " +
-    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'");
   next();
 });
 
