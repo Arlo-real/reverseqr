@@ -234,17 +234,28 @@ function handleFileSelect(event) {
 
 function renderFilesList() {
   const list = document.getElementById('filesList');
-  list.innerHTML = '';
+  list.textContent = '';
   
   selectedFiles.forEach((file, idx) => {
     const item = document.createElement('div');
     item.className = 'file-item';
-    item.innerHTML = `
-      <div style="flex: 1;">
-        <div>${file.name} <span class="file-size">(${formatFileSize(file.size)})</span></div>
-      </div>
-      <button class="remove-file" onclick="removeFile(${idx})">Remove</button>
-    `;
+    const details = document.createElement('div');
+    details.style.flex = '1';
+
+    const filename = document.createElement('div');
+    filename.textContent = `${file.name} `;
+    const size = document.createElement('span');
+    size.className = 'file-size';
+    size.textContent = `(${formatFileSize(file.size)})`;
+    filename.appendChild(size);
+    details.appendChild(filename);
+
+    const removeButton = document.createElement('button');
+    removeButton.type = 'button';
+    removeButton.className = 'remove-file';
+    removeButton.textContent = 'Remove';
+    removeButton.addEventListener('click', () => removeFile(idx));
+    item.append(details, removeButton);
     list.appendChild(item);
   });
 }
