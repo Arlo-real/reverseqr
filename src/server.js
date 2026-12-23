@@ -534,9 +534,70 @@ app.get('/api/session/status/:code', (req, res) => {
   }
 });
 
-app.post('/api/message/send', uploadLimiter, checkStorageMiddleware, upload.fields([{ name: 'ciphertext', maxCount: 1 }, { name: 'files' }]), (req, res) => {
+function authenticateMessageUpload(role) {
+  return (req, res, next) => {
+    const code = req.get('X-Session-Code')?.toUpperCase();
+    if (!code) {
+      return res.status(400).json({ error: 'Code is required' });
+    }
+
+    const token = req.get('Authorization')?.match(/^Bearer ([a-f0-9]{32})$/i)?.[1];
+    if (!connManager.validateToken(code, role, token)) {
+      return res.status(403).json({ error: 'Invalid or missing session credentials' });
+    }
+
+    req.messageCode = code;
+    next();
+  };
+}
+
+const parseMessageUpload = upload.fields([
+  { name: 'ciphertext', maxCount: 1 },
+  { name: 'files' }
+]);
+
+async function validateMessageUpload(req, res, next) {
+  const { messageType, iv, text } = req.body || {};
+  const ciphertext = req.files?.ciphertext?.[0];
+  const files = req.files?.files || [];
+  let error;
+  let status = 400;
+
+  if (!connManager.getConnection(req.messageCode)) {
+    error = 'Connection not found';
+    status = 404;
+  } else if (messageType === 'text') {
+    // Web Crypto appends a 16-byte GCM tag. Both clients send a 12-byte IV in base64.
+    if (!ciphertext || ciphertext.size <= 16 || typeof iv !== 'string' ||
+        !/^[A-Za-z0-9+/]{16}$/.test(iv) || text !== undefined || files.length) {
+      error = 'Expected encrypted text with a valid IV';
+    }
+  } else if (messageType === 'files') {
+    if (!files.length || ciphertext) {
+      error = 'Expected encrypted files';
+    }
+  } else {
+    error = 'Invalid message type';
+  }
+
+  if (error) {
+    await Promise.all(Object.values(req.files || {}).flat().map(async file => {
+      try {
+        await fs.promises.unlink(file.path);
+      } catch (err) {
+        if (err.code !== 'ENOENT') console.error('Error removing rejected upload:', err);
+      }
+    }));
+    return res.status(status).json({ error });
+  }
+
+  next();
+}
+
+app.post('/api/message/send', uploadLimiter, authenticateMessageUpload('sender'),
+  checkStorageMiddleware, parseMessageUpload, validateMessageUpload, (req, res) => {
   try {
-    let { code, messageType, ciphertext, iv, authTag, hash, text } = req.body;
+    const { messageCode: code, body: { messageType, iv } } = req;
     const clientIp = req.ip;
     
     // Handle file IVs and hashes from FormData
@@ -576,55 +637,18 @@ app.post('/api/message/send', uploadLimiter, checkStorageMiddleware, upload.fiel
         : [req.body[nameIvKey]];
     }
 
-    if (!code) {
-      return res.status(400).json({ error: 'Code is required' });
-    }
-
-    // Normalize code to uppercase
-    code = code.toUpperCase();
-
-    const conn = connManager.getConnection(code);
-    if (!conn) {
-      return res.status(404).json({ error: 'Connection not found' });
-    }
-
     let messageData = {
-      type: messageType || 'text',
+      type: messageType,
       timestamp: Date.now()
     };
 
     if (messageType === 'text') {
-      // Handle binary ciphertext that was sent as a file (Blob)
-      let ciphertextFilename = null;
-      
-      // Check if ciphertext was sent as a file (binary Blob)
-      const ciphertextFiles = req.files && req.files['ciphertext'];
-      if (ciphertextFiles && ciphertextFiles.length > 0) {
-        const ciphertextFile = ciphertextFiles[0];
-        // Keep the file on disk, just reference it by filename
-        ciphertextFilename = ciphertextFile.filename;
-        uploadedFiles.set(ciphertextFilename, Date.now()); // Track for cleanup
-      }
-      
-      if (!ciphertextFilename) {
-        return res.status(400).json({ error: 'Encrypted message file required' });
-      }
-      
-      // Store encrypted text message with file reference
-      messageData = {
-        ...messageData,
-        ciphertextFile: ciphertextFilename,
-        iv,
-        authTag,
-        hash,
-        text: text || ''
-      };
+      const { filename } = req.files.ciphertext[0];
+      uploadedFiles.set(filename, Date.now()); // Track for cleanup
+      messageData = { ...messageData, ciphertextFile: filename, iv };
     } else if (messageType === 'files') {
       // Handle encrypted file uploads
-      const actualFiles = (req.files && req.files['files']) || [];
-      if (actualFiles.length === 0) {
-        return res.status(400).json({ error: 'No files provided' });
-      }
+      const actualFiles = req.files.files;
 
       const encryptedFiles = [];
 
@@ -703,9 +727,10 @@ app.post('/api/message/send', uploadLimiter, checkStorageMiddleware, upload.fiel
  * API: Send message from main to connector
  * Similar to /api/message/send but stores in mainMessages array
  */
-app.post('/api/message/send/main', uploadLimiter, checkStorageMiddleware, upload.fields([{ name: 'ciphertext', maxCount: 1 }, { name: 'files' }]), (req, res) => {
+app.post('/api/message/send/main', uploadLimiter, authenticateMessageUpload('main'),
+  checkStorageMiddleware, parseMessageUpload, validateMessageUpload, (req, res) => {
   try {
-    let { code, messageType, ciphertext, iv, authTag, hash, text } = req.body;
+    const { messageCode: code, body: { messageType, iv } } = req;
     const clientIp = req.ip;
     console.log('[SERVER] /api/message/send/main called with code:', code, 'messageType:', messageType);
     
@@ -745,55 +770,18 @@ app.post('/api/message/send/main', uploadLimiter, checkStorageMiddleware, upload
         : [req.body[nameIvKey]];
     }
 
-    if (!code) {
-      return res.status(400).json({ error: 'Code is required' });
-    }
-
-    // Normalize code to uppercase
-    code = code.toUpperCase();
-
-    const conn = connManager.getConnection(code);
-    if (!conn) {
-      return res.status(404).json({ error: 'Connection not found' });
-    }
-
     let messageData = {
-      type: messageType || 'text',
+      type: messageType,
       timestamp: Date.now()
     };
 
     if (messageType === 'text') {
-      // Handle binary ciphertext that was sent as a file (Blob)
-      let ciphertextFilename = null;
-      
-      // Check if ciphertext was sent as a file (binary Blob)
-      const ciphertextFiles = req.files && req.files['ciphertext'];
-      if (ciphertextFiles && ciphertextFiles.length > 0) {
-        const ciphertextFile = ciphertextFiles[0];
-        // Keep the file on disk, just reference it by filename
-        ciphertextFilename = ciphertextFile.filename;
-        uploadedFiles.set(ciphertextFilename, Date.now()); // Track for cleanup
-      }
-      
-      if (!ciphertextFilename) {
-        return res.status(400).json({ error: 'Encrypted message file required' });
-      }
-      
-      // Store encrypted text message with file reference
-      messageData = {
-        ...messageData,
-        ciphertextFile: ciphertextFilename,
-        iv,
-        authTag,
-        hash,
-        text: text || ''
-      };
+      const { filename } = req.files.ciphertext[0];
+      uploadedFiles.set(filename, Date.now()); // Track for cleanup
+      messageData = { ...messageData, ciphertextFile: filename, iv };
     } else if (messageType === 'files') {
       // Handle encrypted file uploads
-      const actualFiles = (req.files && req.files['files']) || [];
-      if (actualFiles.length === 0) {
-        return res.status(400).json({ error: 'No files provided' });
-      }
+      const actualFiles = req.files.files;
 
       const encryptedFiles = [];
 

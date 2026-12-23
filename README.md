@@ -60,7 +60,13 @@ Now, I can simply open up this website and scan the QR code to transfer anything
 ### Message Encryption
 - **Algorithm**: AES-256-GCM (Galois/Counter Mode)
 - **Key Size**: 256 bits
-- **IV**: 16 random bytes per message
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:be32752ddb75d6d010e0c7022b95806c3237dc7bd70af4f63280ae518dd7965d -->
+
+- **IV**: 12 random bytes per message
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **3-word code** derived from encryption key to spot man-in-the-middle attacks
 
 
@@ -110,7 +116,16 @@ Please follow the instructions in SETUP.md
 - `GET /api/session/status/:code` - Get session status and DH public keys
 
 ### Messaging & Files
-- `POST /api/message/send` - Send encrypted message or file
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:48baf879421b6724b81a0c4a8b82e48aa38d529f03d55bcfd0dfe9c60a785fc0 -->
+
+- `POST /api/message/send` - Send encrypted text or files from the connector
+- `POST /api/message/send/main` - Send encrypted text or files from the main browser
+
+Both send endpoints require `X-Session-Code` and `Authorization: Bearer <wsToken>` headers. Use the token returned to the sending role by session creation or join. Send multipart form data with `messageType` set to `text` or `files`. For text, send binary `ciphertext` (including the GCM tag) and a base64 encoded 12-byte `iv`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - `GET /api/message/retrieve/:code` - Retrieve encrypted messages for a connection
 - `GET /api/file/download/:filename` - Download encrypted file
 

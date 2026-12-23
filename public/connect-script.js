@@ -367,10 +367,9 @@ function setupWebSocket() {
         role: 'sender',
         token: wsToken
       };
-      console.log('[CONNECTOR WS] Subscribing with:', subscribeMsg);
       ws.send(JSON.stringify(subscribeMsg));
     } else {
-      console.log('[CONNECTOR WS] Cannot subscribe: connectionCode=', connectionCode, 'wsToken=', wsToken);
+      console.log('[CONNECTOR WS] Cannot subscribe: missing session code or token');
     }
   };
   
@@ -564,10 +563,8 @@ async function connectToMain() {
     }
 
     const data = await response.json();
-    console.log('[CONNECTOR] Response from /api/session/join:', data);
     connectionCode = data.code;
     wsToken = data.wsToken;  // Store WebSocket auth token
-    console.log('[CONNECTOR] Set connectionCode to:', connectionCode, 'and wsToken');
 
     // Set up WebSocket for real-time notifications (must happen regardless)
     console.log('[CONNECTOR] Setting up WebSocket for notifications');
@@ -689,7 +686,6 @@ async function sendMessage() {
     // Send text message if present
     if (text) {
       const textFormData = new FormData();
-      textFormData.append('code', connectionCode);
       textFormData.append('messageType', 'text');
       
       // Encrypt the text using AES-256-GCM
@@ -721,10 +717,10 @@ async function sendMessage() {
       
       textFormData.append('ciphertext', ciphertextBlob);
       textFormData.append('iv', ivBase64);
-      textFormData.append('authTag', '');
       
       const textResponse = await fetch('/api/message/send', {
         method: 'POST',
+        headers: { 'X-Session-Code': connectionCode, Authorization: `Bearer ${wsToken}` },
         body: textFormData
       });
 
@@ -801,7 +797,6 @@ async function sendMessage() {
       
       // Build FormData with encrypted files
       const formData = new FormData();
-      formData.append('code', connectionCode);
       formData.append('messageType', 'files');
       
       for (let i = 0; i < encryptedBlobs.length; i++) {
@@ -821,6 +816,7 @@ async function sendMessage() {
       
       const response = await fetch('/api/message/send', {
         method: 'POST',
+        headers: { 'X-Session-Code': connectionCode, Authorization: `Bearer ${wsToken}` },
         body: formData
       });
 
@@ -1170,9 +1166,6 @@ async function displayMessagesFromMain(messages) {
       } else if (msg.ciphertext && msg.iv && encryptionKey) {
         // Fallback for old base64 format (for compatibility)
         decrypted = await decryptText(msg.ciphertext, msg.iv, encryptionKey);
-      } else if (msg.text) {
-        // Fallback to plain text if no encryption
-        decrypted = msg.text;
       } else {
         decrypted = '[Unable to decrypt message]';
       }

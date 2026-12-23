@@ -61,7 +61,6 @@ let connectionCode = null;
             role: 'main',
             token: wsToken
           };
-          console.log('[MAIN WS] Subscribing with:', subscribeMsg);
           ws.send(JSON.stringify(subscribeMsg));
           
           // After reconnecting, check for any messages that may have been queued
@@ -329,9 +328,6 @@ let connectionCode = null;
           } else if (msg.ciphertext && msg.iv && encryptionKey) {
             // Fallback for old base64 format (for compatibility)
             decrypted = await decryptText(msg.ciphertext, msg.iv, encryptionKey);
-          } else if (msg.text) {
-            // Fallback to plain text if no encryption
-            decrypted = msg.text;
           } else {
             decrypted = '[Unable to decrypt message]';
           }
@@ -643,7 +639,6 @@ let connectionCode = null;
         // Send text message if present
         if (text) {
           const textFormData = new FormData();
-          textFormData.append('code', connectionCode);
           textFormData.append('messageType', 'text');
           
           // Encrypt the text using AES-256-GCM
@@ -675,11 +670,11 @@ let connectionCode = null;
           
           textFormData.append('ciphertext', ciphertextBlob);
           textFormData.append('iv', ivBase64);
-          textFormData.append('authTag', '');
           
           console.log('[MAIN] Sending text to /api/message/send/main with code:', connectionCode);
           const response = await fetch('/api/message/send/main', {
             method: 'POST',
+            headers: { 'X-Session-Code': connectionCode, Authorization: `Bearer ${wsToken}` },
             body: textFormData
           });
 
@@ -757,7 +752,6 @@ let connectionCode = null;
           
           // Build FormData with encrypted files
           const formData = new FormData();
-          formData.append('code', connectionCode);
           formData.append('messageType', 'files');
           
           for (let i = 0; i < encryptedBlobs.length; i++) {
@@ -777,6 +771,7 @@ let connectionCode = null;
           
           const response = await fetch('/api/message/send/main', {
             method: 'POST',
+            headers: { 'X-Session-Code': connectionCode, Authorization: `Bearer ${wsToken}` },
             body: formData
           });
 
