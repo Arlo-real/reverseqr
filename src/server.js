@@ -214,9 +214,28 @@ const storage = multer.diskStorage({
 const upload = multer({ 
   storage,
   limits: { 
-    fileSize: MAX_FILE_SIZE_BYTES
+    fileSize: MAX_FILE_SIZE_BYTES,
+    // Clients use one level of brackets for repeated file metadata (e.g. fileIvs[]).
+    fieldNestingDepth: 1,
+    fieldArrayIndexLimit: 0
   }
 });
+
+const uploadMessage = upload.fields([{ name: 'ciphertext', maxCount: 1 }, { name: 'files' }]);
+
+async function validateMessageType(req, res, next) {
+  const messageType = req.body?.messageType;
+  if (messageType === 'text' || messageType === 'files') {
+    return next();
+  }
+
+  // Multer has already written these files; rejected messages must not retain them.
+  const files = Object.values(req.files || {}).flat();
+  await Promise.all(files.map(file => fs.promises.unlink(file.path).catch(error => {
+    if (error.code !== 'ENOENT') console.error('Error removing rejected upload:', error);
+  })));
+  return res.status(400).json({ error: 'messageType must be text or files' });
+}
 
 // Connection manager
 const connManager = new ConnectionManager({
@@ -534,7 +553,7 @@ app.get('/api/session/status/:code', (req, res) => {
   }
 });
 
-app.post('/api/message/send', uploadLimiter, checkStorageMiddleware, upload.fields([{ name: 'ciphertext', maxCount: 1 }, { name: 'files' }]), (req, res) => {
+app.post('/api/message/send', uploadLimiter, checkStorageMiddleware, uploadMessage, validateMessageType, (req, res) => {
   try {
     let { code, messageType, ciphertext, iv, authTag, hash, text } = req.body;
     const clientIp = req.ip;
@@ -589,7 +608,7 @@ app.post('/api/message/send', uploadLimiter, checkStorageMiddleware, upload.fiel
     }
 
     let messageData = {
-      type: messageType || 'text',
+      type: messageType,
       timestamp: Date.now()
     };
 
@@ -703,7 +722,7 @@ app.post('/api/message/send', uploadLimiter, checkStorageMiddleware, upload.fiel
  * API: Send message from main to connector
  * Similar to /api/message/send but stores in mainMessages array
  */
-app.post('/api/message/send/main', uploadLimiter, checkStorageMiddleware, upload.fields([{ name: 'ciphertext', maxCount: 1 }, { name: 'files' }]), (req, res) => {
+app.post('/api/message/send/main', uploadLimiter, checkStorageMiddleware, uploadMessage, validateMessageType, (req, res) => {
   try {
     let { code, messageType, ciphertext, iv, authTag, hash, text } = req.body;
     const clientIp = req.ip;
@@ -758,7 +777,7 @@ app.post('/api/message/send/main', uploadLimiter, checkStorageMiddleware, upload
     }
 
     let messageData = {
-      type: messageType || 'text',
+      type: messageType,
       timestamp: Date.now()
     };
 
@@ -1078,6 +1097,9 @@ app.use((error, req, res, next) => {
       return res.status(413).json({ 
         error: `File too large. Maximum size is ${formatBytes(MAX_FILE_SIZE_BYTES)}`
       });
+    }
+    if (error.code === 'LIMIT_FIELD_NESTING' || error.code === 'LIMIT_FIELD_ARRAY_INDEX') {
+      return res.status(400).json({ error: error.message });
     }
     if (error.code === 'LIMIT_PART_COUNT') {
       return res.status(400).json({ error: 'Too many parts in form data' });
